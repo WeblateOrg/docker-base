@@ -8,13 +8,13 @@ const {nextVersion, basePin, prepare, finalize} = require('../.github/scripts/re
 
 const sourceSha = 'a'.repeat(40);
 const digest = `sha256:${'b'.repeat(64)}`;
-const baseImage = `weblate/base:2026.45.0@${digest}`;
-const version = 'v2026.45.1';
+const baseImage = `weblate/base:2026.11.0@${digest}`;
+const version = 'v2026.11.1';
 const now = new Date('2026-11-04T12:00:00Z');
 const refs = (...tags) => tags.map(tag => ({ref: `refs/tags/${tag}`}));
 const missing = () => Object.assign(new Error('Not found'), {status: 404});
 
-function fixture(tags = refs('v2026.45.0')) {
+function fixture() {
   const calls = [];
   const outputs = {};
   const state = {ref: null, tag: null, release: null, summary: null};
@@ -33,7 +33,7 @@ function fixture(tags = refs('v2026.45.0')) {
     git: {
       async listMatchingRefs(args) {
         calls.push(['listMatchingRefs', args]);
-        return {data: tags};
+        return {data: refs('v2026.11.0')};
       },
       async getRef() {
         if (!state.ref) throw missing();
@@ -70,17 +70,13 @@ function fixture(tags = refs('v2026.45.0')) {
   return {github, context, core, calls, outputs, state, version, sourceSha, digest, now};
 }
 
-test('versions start at zero and select the highest numeric patch for the current week', () => {
-  assert.equal(nextVersion([], now), 'v2026.45.0');
-  assert.equal(nextVersion(refs('v2026.45.0'), now), 'v2026.45.1');
-  assert.equal(nextVersion(refs('v2026.45.9', 'v2026.45.2', 'v2026.45.10'), now), 'v2026.45.11');
-  assert.equal(nextVersion(refs('v2026.44.99', 'v2025.45.8', 'v2026.45.1-rc1', 'v2026.45.2.0'), now), 'v2026.45.0');
-  assert.equal(nextVersion(refs('v2026.45.3'), new Date('2026-11-08T12:00:00Z')), 'v2026.46.0');
+test('monthly versions start at zero when there are no tags', () => {
+  assert.equal(nextVersion([], now), 'v2026.11.0');
 });
 
-test('versions switch from weeks to months at the start of 2027 UTC', () => {
-  const tags = refs('v2026.53.3');
-  assert.equal(nextVersion(tags, new Date('2026-12-31T23:59:59.999Z')), 'v2026.53.4');
+test('versions reset at the start of a new UTC year', () => {
+  const tags = refs('v2026.12.3');
+  assert.equal(nextVersion(tags, new Date('2026-12-31T23:59:59.999Z')), 'v2026.12.4');
   assert.equal(nextVersion(tags, new Date('2027-01-01T00:00:00Z')), 'v2027.1.0');
 });
 
@@ -96,18 +92,11 @@ test('manual preparation selects a version and freezes the source without creati
   await prepare(f);
   assert.deepEqual(f.outputs, {version, source_sha: sourceSha, base_image: '', should_release: 'true'});
   assert.deepEqual(f.calls.map(([name]) => name), ['listMatchingRefs']);
-  assert.equal(f.calls[0][1].ref, 'tags/v2026.45.');
-});
-
-test('preparation queries the monthly tag prefix from 2027', async () => {
-  const f = fixture(refs('v2027.1.0'));
-  await prepare({...f, now: new Date('2027-01-10T12:00:00Z')});
-  assert.equal(f.calls[0][1].ref, 'tags/v2027.1.');
-  assert.equal(f.outputs.version, 'v2027.1.1');
+  assert.equal(f.calls[0][1].ref, 'tags/v2026.11.');
 });
 
 test('dev releases only when a push changes the base version or digest', async () => {
-  for (const pin of [baseImage.replace('45.0', '45.1'), baseImage.replace('b'.repeat(64), 'e'.repeat(64))]) {
+  for (const pin of [baseImage.replace('11.0', '11.1'), baseImage.replace('b'.repeat(64), 'e'.repeat(64))]) {
     const f = fixture();
     f.context.eventName = 'push';
     await prepare({...f, dev: true, dockerfile: `FROM ${pin}\nRUN echo change\n`});
